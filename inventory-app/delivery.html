@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Delivery — Core Inventory</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app-layout">
+  <div id="sidebar" class="sidebar"></div>
+
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-breadcrumb">
+        Operations / <span>Delivery</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-primary btn-sm" onclick="openCreateDelivery()">+ New Delivery</button>
+      </div>
+    </div>
+
+    <div class="page-content">
+      <div class="page-header">
+        <div>
+          <div class="page-title">Delivery</div>
+          <div class="page-subtitle">Outgoing goods — validates deduct stock immediately</div>
+        </div>
+      </div>
+
+      <div id="delivery-alert"></div>
+
+      <!-- Search & filter -->
+      <div class="search-wrap">
+        <input type="text" id="search-input" placeholder="Search by reference or destination..." oninput="renderDeliveries()">
+        <div class="filters">
+          <select id="filter-status" onchange="renderDeliveries()">
+            <option value="">All Statuses</option>
+            <option value="Ready">Ready</option>
+            <option value="Done">Done</option>
+            <option value="Cancelled">Cancelled</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card" style="padding:0; overflow:hidden;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Destination</th>
+                <th>Scheduled Date</th>
+                <th>Products</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="deliveries-body">
+              <tr><td colspan="6" class="table-empty"><div class="empty-icon">↑</div>No deliveries yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CREATE DELIVERY MODAL -->
+<div class="modal-overlay hidden" id="create-delivery-modal">
+  <div class="modal" style="max-width:680px;">
+    <div class="modal-header">
+      <div class="modal-title">New Delivery</div>
+      <button class="modal-close" onclick="closeCreateModal()">✕</button>
+    </div>
+
+    <div id="create-alert"></div>
+
+    <div class="form-group" style="margin-bottom:14px;">
+      <label for="del-destination">Destination / Customer *</label>
+      <input type="text" id="del-destination" placeholder="e.g. Customer A">
+      <span class="field-error" id="err-del-destination"></span>
+    </div>
+
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+      <label style="margin:0;">Products to Ship *</label>
+      <button class="btn btn-secondary btn-sm" onclick="addProductLine()">+ Add Line</button>
+    </div>
+    <div id="product-lines"></div>
+    <span class="field-error" id="err-lines"></span>
+
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeCreateModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="handleCreateDelivery()">Save Delivery</button>
+    </div>
+  </div>
+</div>
+
+<!-- DETAIL MODAL -->
+<div class="modal-overlay hidden" id="detail-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="detail-ref">Delivery Detail</div>
+      <button class="modal-close" onclick="closeDetailModal()">✕</button>
+    </div>
+    <div id="detail-alert"></div>
+    <div id="detail-body"></div>
+    <div class="modal-footer" id="detail-footer"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script src="sidebar.js"></script>
+<script>
+  requireAuth();
+
+  function renderDeliveries() {
+    const search  = document.getElementById('search-input').value.toLowerCase();
+    const fStatus = document.getElementById('filter-status').value;
+    let deliveries = deliveriesGet();
+
+    if (search)   deliveries = deliveries.filter(d =>
+      d.id.toLowerCase().includes(search) || d.destination.toLowerCase().includes(search)
+    );
+    if (fStatus)  deliveries = deliveries.filter(d => d.status === fStatus);
+    deliveries = deliveries.slice().reverse();
+
+    const tbody = document.getElementById('deliveries-body');
+    if (deliveries.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="table-empty"><div class="empty-icon">↑</div>No deliveries found</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = deliveries.map(d => `
+      <tr onclick="openDetail('${d.id}')">
+        <td>${d.id}</td>
+        <td>${d.destination}</td>
+        <td>${fmtDate(d.scheduledDate)}</td>
+        <td>${d.lines.length} line(s)</td>
+        <td>${statusBadge(d.status)}</td>
+        <td>
+          ${d.status === 'Ready'
+            ? `<button class="btn btn-success btn-sm" onclick="quickValidate(event,'${d.id}')">Validate</button>`
+            : '—'
+          }
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function quickValidate(event, id) {
+    event.stopPropagation();
+    const result = deliveryValidate(id);
+    if (result.ok) {
+      showAlert('delivery-alert', `Delivery ${id} validated. Stock deducted.`, 'success');
+    } else {
+      showAlert('delivery-alert', result.error, 'error');
+    }
+    renderDeliveries();
+  }
+
+  // ---- CREATE MODAL ----
+  let lineCount = 0;
+
+  function openCreateDelivery() {
+    lineCount = 0;
+    document.getElementById('product-lines').innerHTML = '';
+    document.getElementById('del-destination').value = '';
+    document.getElementById('del-destination').classList.remove('error');
+    document.getElementById('err-del-destination').textContent = '';
+    document.getElementById('err-lines').textContent = '';
+    document.getElementById('create-alert').innerHTML = '';
+    document.getElementById('create-delivery-modal').classList.remove('hidden');
+    addProductLine();
+  }
+
+  function closeCreateModal() {
+    document.getElementById('create-delivery-modal').classList.add('hidden');
+  }
+
+  function addProductLine() {
+    const products = productsGet().filter(p => p.onHand > 0); // Only show in-stock products
+    if (products.length === 0) {
+      showAlert('create-alert', 'No products in stock. Receive goods first via Receipts.', 'error');
+      return;
+    }
+    const id = `line-${++lineCount}`;
+    const productOptions = products.map(p =>
+      `<option value="${p.id}" data-name="${p.name}" data-onhand="${p.onHand}">${p.name} (${p.onHand} available)</option>`
+    ).join('');
+
+    const div = document.createElement('div');
+    div.className = 'product-row';
+    div.id = id;
+    div.style.gridTemplateColumns = '1fr auto auto';
+    div.innerHTML = `
+      <div class="form-group" style="margin:0;">
+        <label>Product</label>
+        <select class="line-product">${productOptions}</select>
+      </div>
+      <div class="form-group" style="margin:0; min-width:90px;">
+        <label>Qty *</label>
+        <input type="number" class="line-qty" placeholder="0" min="1" step="1">
+      </div>
+      <div class="form-group" style="margin:0; justify-content:flex-end;">
+        <label>&nbsp;</label>
+        <button class="btn btn-danger btn-sm" onclick="removeLine('${id}')" style="margin-top:2px;">✕</button>
+      </div>
+    `;
+    document.getElementById('product-lines').appendChild(div);
+  }
+
+  function removeLine(id) {
+    document.getElementById(id)?.remove();
+  }
+
+  function handleCreateDelivery() {
+    const destEl = document.getElementById('del-destination');
+    let valid = true;
+
+    if (!destEl.value.trim()) {
+      document.getElementById('err-del-destination').textContent = 'Destination is required.';
+      destEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-del-destination').textContent = '';
+      destEl.classList.remove('error');
+    }
+
+    const rows = document.querySelectorAll('.product-row');
+    if (rows.length === 0) {
+      document.getElementById('err-lines').textContent = 'Add at least one product line.';
+      valid = false;
+    } else {
+      document.getElementById('err-lines').textContent = '';
+    }
+
+    if (!valid) return;
+
+    const lines = [];
+    let linesValid = true;
+
+    rows.forEach(row => {
+      const productSel = row.querySelector('.line-product');
+      const qtyInput   = row.querySelector('.line-qty');
+      const opt        = productSel.options[productSel.selectedIndex];
+      const qty        = parseInt(qtyInput.value);
+      const maxQty     = parseInt(opt.dataset.onhand);
+
+      if (!qty || qty <= 0) {
+        qtyInput.classList.add('error');
+        document.getElementById('err-lines').textContent = 'All quantities must be positive.';
+        linesValid = false;
+      } else if (qty > maxQty) {
+        qtyInput.classList.add('error');
+        document.getElementById('err-lines').textContent = `Cannot ship more than ${maxQty} units of "${opt.dataset.name}".`;
+        linesValid = false;
+      } else {
+        qtyInput.classList.remove('error');
+      }
+
+      lines.push({
+        productId:   productSel.value,
+        productName: opt.dataset.name,
+        qty:         qty || 0
+      });
+    });
+
+    if (!linesValid) return;
+
+    deliveryCreate(destEl.value.trim(), lines);
+    closeCreateModal();
+    renderDeliveries();
+    showAlert('delivery-alert', 'Delivery created. Click "Validate" to deduct stock.', 'success');
+  }
+
+  // ---- DETAIL MODAL ----
+  let currentDetailId = null;
+
+  function openDetail(id) {
+    const d = deliveryFind(id);
+    if (!d) return;
+    currentDetailId = id;
+    document.getElementById('detail-alert').innerHTML = '';
+
+    document.getElementById('detail-ref').textContent = `Delivery: ${d.id}`;
+    document.getElementById('detail-body').innerHTML = `
+      <div class="detail-meta" style="margin-bottom:16px;">
+        <span><strong>Destination:</strong> ${d.destination}</span>
+        <span><strong>Date:</strong> ${fmtDate(d.scheduledDate)}</span>
+        <span><strong>Status:</strong> ${statusBadge(d.status)}</span>
+        ${d.validatedAt ? `<span><strong>Validated:</strong> ${fmtDate(d.validatedAt)}</span>` : ''}
+      </div>
+      <div class="card-title">Product Lines</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Product</th><th>Qty to Ship</th></tr></thead>
+          <tbody>
+            ${d.lines.map(l => `
+              <tr>
+                <td>${l.productName}</td>
+                <td class="text-mono">${l.qty}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    const footer = document.getElementById('detail-footer');
+    if (d.status === 'Ready') {
+      footer.innerHTML = `
+        <button class="btn btn-danger" onclick="handleCancel()">Cancel</button>
+        <button class="btn btn-success" onclick="handleValidate()">✓ Validate & Deduct Stock</button>
+      `;
+    } else {
+      footer.innerHTML = `<button class="btn btn-secondary" onclick="closeDetailModal()">Close</button>`;
+    }
+
+    document.getElementById('detail-modal').classList.remove('hidden');
+  }
+
+  function closeDetailModal() {
+    document.getElementById('detail-modal').classList.add('hidden');
+  }
+
+  function handleValidate() {
+    const result = deliveryValidate(currentDetailId);
+    if (result.ok) {
+      showAlert('detail-alert', 'Delivery validated! Stock has been deducted.', 'success');
+      openDetail(currentDetailId);
+      renderDeliveries();
+    } else {
+      showAlert('detail-alert', result.error, 'error');
+    }
+  }
+
+  function handleCancel() {
+    if (!confirm('Cancel this delivery?')) return;
+    const result = deliveryCancel(currentDetailId);
+    if (result.ok) {
+      closeDetailModal();
+      renderDeliveries();
+      showAlert('delivery-alert', 'Delivery cancelled.', 'info');
+    } else {
+      showAlert('detail-alert', result.error, 'error');
+    }
+  }
+
+  ['create-delivery-modal', 'detail-modal'].forEach(id => {
+    document.getElementById(id).addEventListener('click', function(e) {
+      if (e.target === this) this.classList.add('hidden');
+    });
+  });
+
+  renderDeliveries();
+</script>
+</body>
+</html>

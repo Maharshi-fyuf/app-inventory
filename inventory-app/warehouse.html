@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Warehouse — Core Inventory</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app-layout">
+  <div id="sidebar" class="sidebar"></div>
+
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-breadcrumb">
+        Settings / <span>Warehouse</span>
+      </div>
+    </div>
+
+    <div class="page-content">
+      <div class="page-header">
+        <div>
+          <div class="page-title">Warehouse</div>
+          <div class="page-subtitle">Configure your main warehouse details and locations</div>
+        </div>
+      </div>
+
+      <div id="wh-alert"></div>
+
+      <!-- Warehouse Form -->
+      <div class="card">
+        <div class="card-title">Warehouse Details</div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="wh-name">Warehouse Name *</label>
+            <input type="text" id="wh-name" placeholder="e.g. Main Warehouse">
+            <span class="field-error" id="err-wh-name"></span>
+          </div>
+          <div class="form-group">
+            <label for="wh-code">Short Code *</label>
+            <input type="text" id="wh-code" placeholder="e.g. WH" maxlength="5">
+            <span class="field-error" id="err-wh-code"></span>
+          </div>
+          <div class="form-group full-width">
+            <label for="wh-address">Address</label>
+            <input type="text" id="wh-address" placeholder="Full address">
+          </div>
+        </div>
+        <div style="margin-top:16px;">
+          <button class="btn btn-primary" onclick="saveWarehouse()">Save Changes</button>
+        </div>
+      </div>
+
+      <!-- Locations -->
+      <div class="card">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+          <div class="card-title" style="margin:0;">Locations</div>
+          <button class="btn btn-secondary btn-sm" onclick="openAddLocation()">+ Add Location</button>
+        </div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+          Locations hold the multiple sub-locations of a warehouse, e.g. Shelf A, Bay 1, etc.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Short Code</th><th>Warehouse</th></tr>
+            </thead>
+            <tbody id="locations-body">
+              <tr><td colspan="3" class="table-empty"><div class="empty-icon">⬡</div>No locations yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add Location Modal -->
+<div class="modal-overlay hidden" id="add-loc-modal">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-header">
+      <div class="modal-title">Add Location</div>
+      <button class="modal-close" onclick="closeLocModal()">✕</button>
+    </div>
+    <div id="loc-alert"></div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="loc-name">Location Name *</label>
+        <input type="text" id="loc-name" placeholder="e.g. Shelf A">
+        <span class="field-error" id="err-loc-name"></span>
+      </div>
+      <div class="form-group">
+        <label for="loc-code">Short Code *</label>
+        <input type="text" id="loc-code" placeholder="e.g. SH-A" maxlength="6">
+        <span class="field-error" id="err-loc-code"></span>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeLocModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="handleAddLocation()">Add Location</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script src="sidebar.js"></script>
+<script>
+  requireAuth();
+
+  // Load warehouse data into form
+  function loadWarehouse() {
+    const wh = warehouseGet();
+    document.getElementById('wh-name').value    = wh.name    || '';
+    document.getElementById('wh-code').value    = wh.shortCode || '';
+    document.getElementById('wh-address').value = wh.address || '';
+  }
+
+  function saveWarehouse() {
+    const nameEl = document.getElementById('wh-name');
+    const codeEl = document.getElementById('wh-code');
+    let valid = true;
+
+    if (!nameEl.value.trim()) {
+      document.getElementById('err-wh-name').textContent = 'Name is required.';
+      nameEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-wh-name').textContent = '';
+      nameEl.classList.remove('error');
+    }
+
+    if (!codeEl.value.trim()) {
+      document.getElementById('err-wh-code').textContent = 'Short code is required.';
+      codeEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-wh-code').textContent = '';
+      codeEl.classList.remove('error');
+    }
+
+    if (!valid) return;
+
+    warehouseSet({
+      name:      nameEl.value.trim(),
+      shortCode: codeEl.value.trim().toUpperCase(),
+      address:   document.getElementById('wh-address').value.trim()
+    });
+    showAlert('wh-alert', 'Warehouse settings saved.', 'success');
+  }
+
+  function renderLocations() {
+    const locs = locationsGet();
+    const wh   = warehouseGet();
+    const tbody = document.getElementById('locations-body');
+    if (locs.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="3" class="table-empty"><div class="empty-icon">⬡</div>No locations yet</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = locs.map(l => `
+      <tr>
+        <td>${l.name}</td>
+        <td class="text-mono">${l.shortCode}</td>
+        <td>${wh.shortCode || 'WH'}</td>
+      </tr>
+    `).join('');
+  }
+
+  function openAddLocation() {
+    document.getElementById('loc-name').value = '';
+    document.getElementById('loc-code').value = '';
+    ['loc-name','loc-code'].forEach(id => document.getElementById(id).classList.remove('error'));
+    ['err-loc-name','err-loc-code'].forEach(id => document.getElementById(id).textContent = '');
+    document.getElementById('loc-alert').innerHTML = '';
+    document.getElementById('add-loc-modal').classList.remove('hidden');
+  }
+
+  function closeLocModal() {
+    document.getElementById('add-loc-modal').classList.add('hidden');
+  }
+
+  function handleAddLocation() {
+    const nameEl = document.getElementById('loc-name');
+    const codeEl = document.getElementById('loc-code');
+    const wh     = warehouseGet();
+    let valid = true;
+
+    if (!nameEl.value.trim()) {
+      document.getElementById('err-loc-name').textContent = 'Name required.';
+      nameEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-loc-name').textContent = '';
+      nameEl.classList.remove('error');
+    }
+
+    if (!codeEl.value.trim()) {
+      document.getElementById('err-loc-code').textContent = 'Short code required.';
+      codeEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-loc-code').textContent = '';
+      codeEl.classList.remove('error');
+    }
+
+    if (!valid) return;
+
+    locationCreate(nameEl.value.trim(), codeEl.value.trim().toUpperCase(), wh.shortCode || 'WH');
+    closeLocModal();
+    renderLocations();
+    showAlert('wh-alert', 'Location added.', 'success');
+  }
+
+  document.getElementById('add-loc-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeLocModal();
+  });
+
+  loadWarehouse();
+  renderLocations();
+</script>
+</body>
+</html>

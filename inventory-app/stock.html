@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stock — Core Inventory</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app-layout">
+  <div id="sidebar" class="sidebar"></div>
+
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-breadcrumb">
+        Dashboard / Products / <span>Stock</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-primary btn-sm" onclick="openAddProduct()">+ Add Product</button>
+      </div>
+    </div>
+
+    <div class="page-content">
+      <div class="page-header">
+        <div>
+          <div class="page-title">Stock</div>
+          <div class="page-subtitle">Current on-hand inventory levels</div>
+        </div>
+      </div>
+
+      <div id="stock-alert"></div>
+
+      <!-- Search -->
+      <div class="search-wrap">
+        <input type="text" id="search-input" placeholder="Search products..." oninput="renderStock()">
+      </div>
+
+      <!-- Stock Table -->
+      <div class="card" style="padding:0; overflow:hidden;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Unit Cost (₹)</th>
+                <th>On Hand</th>
+                <th>Free to Use</th>
+                <th>Stock Value</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="stock-table-body">
+              <tr><td colspan="6" class="table-empty"><div class="empty-icon">▦</div>No products yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p style="font-size:0.75rem; color:var(--text-muted); margin-top:8px;">
+        ℹ Stock updates automatically when receipts/deliveries are validated.
+        Use the <strong>+ Add Product</strong> button to register new items.
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ADD PRODUCT MODAL -->
+<div class="modal-overlay hidden" id="add-product-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Add New Product</div>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+
+    <div id="modal-alert"></div>
+
+    <div class="form-grid">
+      <div class="form-group full-width">
+        <label for="prod-name">Product Name *</label>
+        <input type="text" id="prod-name" placeholder="e.g. CoreBoard 512 Bus">
+        <span class="field-error" id="err-prod-name"></span>
+      </div>
+      <div class="form-group">
+        <label for="prod-cost">Unit Cost (₹) *</label>
+        <input type="number" id="prod-cost" placeholder="0.00" min="0" step="0.01">
+        <span class="field-error" id="err-prod-cost"></span>
+      </div>
+      <div class="form-group">
+        <label for="prod-onhand">Initial On-Hand Qty</label>
+        <input type="number" id="prod-onhand" placeholder="0" min="0" step="1" value="0">
+        <span class="field-error" id="err-prod-onhand"></span>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="handleAddProduct()">Save Product</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script src="sidebar.js"></script>
+<script>
+  requireAuth();
+
+  function renderStock() {
+    const products = productsGet();
+    const search   = document.getElementById('search-input').value.toLowerCase();
+
+    // Filter by search
+    const filtered = products.filter(p =>
+      p.name.toLowerCase().includes(search)
+    );
+
+    const tbody = document.getElementById('stock-table-body');
+    if (filtered.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="table-empty"><div class="empty-icon">▦</div>No products found</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map(p => {
+      const value   = (p.onHand * p.unitCost).toFixed(2);
+      const lowText = p.onHand < 10
+        ? `<span class="badge badge-pending">Low</span>`
+        : `<span class="badge badge-ready">OK</span>`;
+      return `
+        <tr>
+          <td>${p.name}</td>
+          <td class="text-mono">₹${p.unitCost.toFixed(2)}</td>
+          <td class="text-mono">${p.onHand}</td>
+          <td class="text-mono">${p.onHand}</td>
+          <td class="text-mono">₹${value}</td>
+          <td>${lowText}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function openAddProduct() {
+    document.getElementById('add-product-modal').classList.remove('hidden');
+    // Clear form
+    ['prod-name','prod-cost','prod-onhand'].forEach(id => {
+      document.getElementById(id).value = '';
+      document.getElementById(id).classList.remove('error');
+    });
+    ['err-prod-name','err-prod-cost','err-prod-onhand'].forEach(id => {
+      document.getElementById(id).textContent = '';
+    });
+    document.getElementById('modal-alert').innerHTML = '';
+    document.getElementById('prod-onhand').value = '0';
+  }
+
+  function closeModal() {
+    document.getElementById('add-product-modal').classList.add('hidden');
+  }
+
+  function handleAddProduct() {
+    const nameEl    = document.getElementById('prod-name');
+    const costEl    = document.getElementById('prod-cost');
+    const onhandEl  = document.getElementById('prod-onhand');
+    let valid = true;
+
+    // Validate name
+    if (!nameEl.value.trim()) {
+      document.getElementById('err-prod-name').textContent = 'Product name is required.';
+      nameEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-prod-name').textContent = '';
+      nameEl.classList.remove('error');
+    }
+
+    // Validate cost
+    const cost = parseFloat(costEl.value);
+    if (isNaN(cost) || cost < 0) {
+      document.getElementById('err-prod-cost').textContent = 'Enter a valid cost (0 or more).';
+      costEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-prod-cost').textContent = '';
+      costEl.classList.remove('error');
+    }
+
+    // Validate on-hand
+    const onhand = parseInt(onhandEl.value);
+    if (isNaN(onhand) || onhand < 0) {
+      document.getElementById('err-prod-onhand').textContent = 'Quantity must be 0 or more.';
+      onhandEl.classList.add('error'); valid = false;
+    } else {
+      document.getElementById('err-prod-onhand').textContent = '';
+      onhandEl.classList.remove('error');
+    }
+
+    if (!valid) return;
+
+    productCreate(nameEl.value.trim(), cost, onhand);
+    closeModal();
+    renderStock();
+    showAlert('stock-alert', 'Product added successfully.', 'success');
+  }
+
+  // Close modal on overlay click
+  document.getElementById('add-product-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+  });
+
+  // Initial render
+  renderStock();
+</script>
+</body>
+</html>

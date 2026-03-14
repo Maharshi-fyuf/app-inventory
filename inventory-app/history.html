@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Move History — Core Inventory</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app-layout">
+  <div id="sidebar" class="sidebar"></div>
+
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-breadcrumb">
+        Operations / <span>Move History</span>
+      </div>
+    </div>
+
+    <div class="page-content">
+      <div class="page-header">
+        <div>
+          <div class="page-title">Move History</div>
+          <div class="page-subtitle">All stock IN and OUT movements. Updated on validation.</div>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="search-wrap">
+        <input type="text" id="search-input" placeholder="Search product or reference..." oninput="renderHistory()">
+        <div class="filters">
+          <select id="filter-dir" onchange="renderHistory()">
+            <option value="">All Directions</option>
+            <option value="IN">IN (Receipts)</option>
+            <option value="OUT">OUT (Deliveries)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card" style="padding:0; overflow:hidden;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Move ID</th>
+                <th>Reference</th>
+                <th>Type</th>
+                <th>Product</th>
+                <th>Direction</th>
+                <th>Quantity</th>
+              </tr>
+            </thead>
+            <tbody id="history-body">
+              <tr><td colspan="7" class="table-empty"><div class="empty-icon">≡</div>No moves recorded yet. Validate a receipt or delivery to log moves.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Summary stats -->
+      <div class="stat-grid" id="history-summary" style="margin-top:16px;"></div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script src="sidebar.js"></script>
+<script>
+  requireAuth();
+
+  function renderHistory() {
+    const search = document.getElementById('search-input').value.toLowerCase();
+    const fDir   = document.getElementById('filter-dir').value;
+    let history  = historyGet(); // already newest-first
+
+    if (search) history = history.filter(m =>
+      m.productName.toLowerCase().includes(search) ||
+      m.refId.toLowerCase().includes(search)
+    );
+    if (fDir) history = history.filter(m => m.direction === fDir);
+
+    const tbody = document.getElementById('history-body');
+    if (history.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="table-empty"><div class="empty-icon">≡</div>No moves found</td></tr>`;
+    } else {
+      tbody.innerHTML = history.map(m => `
+        <tr>
+          <td>${fmtDate(m.date)}</td>
+          <td class="text-mono" style="font-size:0.72rem;">${m.id}</td>
+          <td class="text-mono">${m.refId}</td>
+          <td style="color:var(--text-muted);">${m.refType}</td>
+          <td>${m.productName}</td>
+          <td>
+            <span class="badge ${m.direction === 'IN' ? 'badge-ready' : 'badge-pending'}">
+              ${m.direction === 'IN' ? '↓ IN' : '↑ OUT'}
+            </span>
+          </td>
+          <td class="text-mono">${m.qty}</td>
+        </tr>
+      `).join('');
+    }
+
+    // Summary stats
+    const allHistory = historyGet();
+    const totalIn    = allHistory.filter(m => m.direction === 'IN').reduce((s,m) => s+m.qty, 0);
+    const totalOut   = allHistory.filter(m => m.direction === 'OUT').reduce((s,m) => s+m.qty, 0);
+
+    document.getElementById('history-summary').innerHTML = `
+      <div class="stat-card">
+        <div class="stat-label">Total Received</div>
+        <div class="stat-value text-green">${totalIn}</div>
+        <div class="stat-sub">units in</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Shipped</div>
+        <div class="stat-value text-accent">${totalOut}</div>
+        <div class="stat-sub">units out</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Net Movement</div>
+        <div class="stat-value">${totalIn - totalOut}</div>
+        <div class="stat-sub">units net</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Moves</div>
+        <div class="stat-value">${allHistory.length}</div>
+        <div class="stat-sub">log entries</div>
+      </div>
+    `;
+  }
+
+  renderHistory();
+</script>
+</body>
+</html>
