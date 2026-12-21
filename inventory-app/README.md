@@ -1,80 +1,28 @@
 # Core Inventory
-### Odoo × Indus Hackathon — Round 1 Submission
 
-A lightweight, fully client-side Inventory Management System built with vanilla HTML, CSS, and JavaScript. No backend required — all data persists in the browser via `localStorage`.
+Odoo × Indus Hackathon, Round 1. A browser-only inventory demo built with HTML, CSS and JavaScript. No account or backend is needed.
 
----
+## Run the demo
 
-## 🚀 How to Run
+From the repository root, run `cd inventory-app`, then `python -m http.server 8000` (or use any static HTTP server). Open <http://localhost:8000>, then select **Open demo**. A local HTTP server keeps browser storage available across the app's pages.
 
-1. Clone or download this repository
-2. Open `index.html` in any modern browser
-3. Register a new account (or use the demo)
-4. Start tracking stock!
+## Walk through stock movements
 
-> **No installation, no server, no dependencies.**
+Start with a fresh browser profile or a fresh local origin to see the seed data.
 
----
+1. Review the seeded products on **Stock**. CoreBoard 512 Bus starts at 80 units.
+2. In **Receipts**, validate the seeded SupplierCo order. CoreBoard increases by 20 to 100.
+3. In **Deliveries**, create an order for a fictional customer with 5 units of CoreBoard. Validate it. CoreBoard decreases to 95.
+4. Confirm the receipt and delivery appear as IN and OUT on **Move History**.
 
-## ✨ Features
+Dashboard, stock, warehouse settings and movement history read the current browser's data. Ready orders don't change stock until validated.
 
-| Feature | Description |
-|---|---|
-| **Auth** | Register/Login with input validation and session storage |
-| **Dashboard** | Live overview of operations, stock value, and recent moves |
-| **Receipts** | Create incoming goods orders, validate to add stock |
-| **Deliveries** | Create outgoing shipments, validate to deduct stock |
-| **Stock View** | Real-time on-hand quantities and stock value per product |
-| **Move History** | Full audit log of every IN/OUT movement |
-| **Warehouse** | Configure warehouse details and sub-locations |
+## Scope and limitations
 
----
+- This is a single-browser prototype, not a multi-user inventory service. No backend, account, access control, or cross-device sync.
+- Stock and movement history are stored in `localStorage`; the demo session is stored in `sessionStorage`. History is a local activity log, not a tamper-proof audit trail.
+- Don't enter real stock or customer details. To remove any demo data or credentials entered on an older build, clear site storage for that browser origin after saving any local inventory you want to keep.
 
-## 🏗 Architecture
+## Regression check
 
-```
-inventory-app/
-├── index.html      — Login / Register
-├── dashboard.html  — Overview & stats
-├── stock.html      — Product stock view
-├── receipts.html   — Incoming goods
-├── delivery.html   — Outgoing shipments
-├── history.html    — Move audit log
-├── warehouse.html  — Settings
-├── style.css       — All shared styles (CSS variables theming)
-├── app.js          — All data logic + localStorage CRUD
-└── sidebar.js      — Shared sidebar component
-```
-
-**Data Layer:** All data (users, products, receipts, deliveries, move history) is stored as JSON in `localStorage`. The `app.js` file acts as a mini-database with typed CRUD functions.
-
----
-
-## 🎯 Design Decisions
-
-- **No backend** → Zero setup time, runs anywhere, judges can open directly
-- **Validation** → Every form has real-time field validation with error messages
-- **Dynamic data** → Stock numbers update live on every receipt/delivery validation
-- **Two-step workflow** → Create → Validate (mirrors real Odoo behavior)
-- **Audit trail** → Every stock change is logged in Move History
-
----
-
-## 👥 Team
-
-Built during the Odoo × Indus University Hackathon (8-hour sprint).
-
----
-
-## 📋 Git Workflow Used
-
-```bash
-git init
-git add .
-git commit -m "feat: initial project setup"
-# After each feature:
-git add .
-git commit -m "feat: add receipt validation logic"
-git commit -m "feat: add delivery page with stock check"
-git commit -m "style: polish dashboard stats cards"
-```
+From `inventory-app`, run `node --test tests/demo-flow.test.cjs` (Node 18+). The test runs the same data functions used by the pages and checks credential-free entry and a sample receipt/delivery flow.
