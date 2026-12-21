@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Core Inventory — Login</title>
+  <title>Core Inventory — Demo</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -44,174 +44,29 @@
     </div>
   </div>
 
-  <!-- RIGHT PANEL: Form -->
+  <!-- RIGHT PANEL: Demo entry -->
   <div class="login-right">
     <div class="login-box">
-      <h2>Welcome back</h2>
-      <p class="login-sub">Sign in to your inventory workspace</p>
-
-      <!-- Login / Signup tabs -->
-      <div class="login-tabs">
-        <button class="login-tab active" id="tab-login"  onclick="showTab('login')">Sign In</button>
-        <button class="login-tab"        id="tab-signup" onclick="showTab('signup')">Register</button>
-      </div>
-
-      <!-- Alert area -->
-      <div id="auth-alert"></div>
-
-      <!-- LOGIN FORM -->
-      <div id="form-login" class="login-form">
-        <div class="form-group">
-          <label for="login-email">Email Address</label>
-          <input type="email" id="login-email" placeholder="you@company.com" autocomplete="email">
-          <span class="field-error" id="err-login-email"></span>
-        </div>
-        <div class="form-group">
-          <label for="login-password">Password</label>
-          <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password">
-          <span class="field-error" id="err-login-password"></span>
-        </div>
-        <button class="btn btn-primary" onclick="handleLogin()">Sign In →</button>
-        <p style="text-align:center; font-size:0.75rem; color:var(--text-muted);">
-          No account? <a href="#" onclick="showTab('signup')">Register here</a>
-        </p>
-      </div>
-
-      <!-- SIGNUP FORM (hidden by default) -->
-      <div id="form-signup" class="login-form hidden">
-        <div class="form-group">
-          <label for="signup-name">Full Name</label>
-          <input type="text" id="signup-name" placeholder="Jane Doe">
-          <span class="field-error" id="err-signup-name"></span>
-        </div>
-        <div class="form-group">
-          <label for="signup-email">Email Address</label>
-          <input type="email" id="signup-email" placeholder="you@company.com">
-          <span class="field-error" id="err-signup-email"></span>
-        </div>
-        <div class="form-group">
-          <label for="signup-password">Password</label>
-          <input type="password" id="signup-password" placeholder="Min 6 characters">
-          <span class="field-error" id="err-signup-password"></span>
-        </div>
-        <div class="form-group">
-          <label for="signup-confirm">Confirm Password</label>
-          <input type="password" id="signup-confirm" placeholder="Repeat password">
-          <span class="field-error" id="err-signup-confirm"></span>
-        </div>
-        <button class="btn btn-primary" onclick="handleSignup()">Create Account →</button>
-        <p style="text-align:center; font-size:0.75rem; color:var(--text-muted);">
-          Already registered? <a href="#" onclick="showTab('login')">Sign in</a>
-        </p>
-      </div>
-
-      <!-- Demo hint -->
-      <div style="margin-top:24px; padding-top:16px; border-top:1px solid var(--border);">
-        <p style="font-size:0.72rem; color:var(--text-muted); text-align:center;">
-          Demo: register any email to get started instantly.
-        </p>
-      </div>
+      <h2>Try Core Inventory</h2>
+      <p class="login-sub">A browser-only hackathon demo with sample stock. No account is needed.</p>
+      <button id="open-demo" type="button" class="btn btn-primary">Open demo →</button>
+      <p style="margin-top:16px; color:var(--text-muted);">
+        Use fictional inventory data only. This demo does not provide real authentication or shared storage.
+      </p>
     </div>
   </div>
 </div>
 
 <script src="app.js"></script>
 <script>
-  // If already logged in, go to dashboard
-  if (authGetUser()) window.location.href = 'dashboard.html';
-
-  // Switch between Login and Signup tabs
-  function showTab(tab) {
-    document.getElementById('form-login').classList.toggle('hidden', tab !== 'login');
-    document.getElementById('form-signup').classList.toggle('hidden', tab !== 'signup');
-    document.getElementById('tab-login').classList.toggle('active', tab === 'login');
-    document.getElementById('tab-signup').classList.toggle('active', tab !== 'login');
-    document.getElementById('auth-alert').innerHTML = '';
+  function openDashboard() {
+    window.location.href = 'dashboard.html';
   }
 
-  // Handle Login button click
-  function handleLogin() {
-    const email = document.getElementById('login-email');
-    const pass  = document.getElementById('login-password');
-
-    // Validate inputs
-    let valid = true;
-    if (!email.value.trim()) {
-      document.getElementById('err-login-email').textContent = 'Email is required.';
-      email.classList.add('error'); valid = false;
-    } else if (!/\S+@\S+\.\S+/.test(email.value)) {
-      document.getElementById('err-login-email').textContent = 'Enter a valid email.';
-      email.classList.add('error'); valid = false;
-    } else {
-      document.getElementById('err-login-email').textContent = '';
-      email.classList.remove('error');
-    }
-
-    if (!pass.value) {
-      document.getElementById('err-login-password').textContent = 'Password is required.';
-      pass.classList.add('error'); valid = false;
-    } else {
-      document.getElementById('err-login-password').textContent = '';
-      pass.classList.remove('error');
-    }
-
-    if (!valid) return;
-
-    // Try to log in
-    const result = userLogin(email.value.trim(), pass.value);
-    if (result.ok) {
-      authLogin(result.user);
-      window.location.href = 'dashboard.html';
-    } else {
-      showAlert('auth-alert', result.error, 'error');
-    }
-  }
-
-  // Handle Signup button click
-  function handleSignup() {
-    const name    = document.getElementById('signup-name');
-    const email   = document.getElementById('signup-email');
-    const pass    = document.getElementById('signup-password');
-    const confirm = document.getElementById('signup-confirm');
-
-    let valid = true;
-
-    if (!name.value.trim()) {
-      document.getElementById('err-signup-name').textContent = 'Name is required.';
-      name.classList.add('error'); valid = false;
-    } else { document.getElementById('err-signup-name').textContent = ''; name.classList.remove('error'); }
-
-    if (!email.value.trim() || !/\S+@\S+\.\S+/.test(email.value)) {
-      document.getElementById('err-signup-email').textContent = 'Enter a valid email.';
-      email.classList.add('error'); valid = false;
-    } else { document.getElementById('err-signup-email').textContent = ''; email.classList.remove('error'); }
-
-    if (pass.value.length < 6) {
-      document.getElementById('err-signup-password').textContent = 'Password must be at least 6 characters.';
-      pass.classList.add('error'); valid = false;
-    } else { document.getElementById('err-signup-password').textContent = ''; pass.classList.remove('error'); }
-
-    if (pass.value !== confirm.value) {
-      document.getElementById('err-signup-confirm').textContent = 'Passwords do not match.';
-      confirm.classList.add('error'); valid = false;
-    } else { document.getElementById('err-signup-confirm').textContent = ''; confirm.classList.remove('error'); }
-
-    if (!valid) return;
-
-    const result = userCreate(name.value.trim(), email.value.trim(), pass.value);
-    if (result.ok) {
-      authLogin(result.user);
-      window.location.href = 'dashboard.html';
-    } else {
-      showAlert('auth-alert', result.error, 'error');
-    }
-  }
-
-  // Allow Enter key to submit
-  document.addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
-    const isLogin = !document.getElementById('form-login').classList.contains('hidden');
-    isLogin ? handleLogin() : handleSignup();
+  if (authGetUser()) openDashboard();
+  document.getElementById('open-demo').addEventListener('click', () => {
+    startDemoSession();
+    openDashboard();
   });
 </script>
 </body>
