@@ -5,29 +5,31 @@
  */
 
 // ============================================================
-// AUTH HELPERS
+// DEMO SESSION HELPERS
 // ============================================================
 
-/** Save the logged-in user to session */
-function authLogin(user) {
-  sessionStorage.setItem('currentUser', JSON.stringify(user));
+const DEMO_SESSION_KEY = 'coreInventoryDemoSession';
+
+/** Start a demo-only session; never ask for or store credentials. */
+function startDemoSession() {
+  sessionStorage.setItem(DEMO_SESSION_KEY, JSON.stringify({ id: 'demo', name: 'Demo operator' }));
 }
 
-/** Get the currently logged-in user (or null) */
+/** Get the current demo operator (or null) */
 function authGetUser() {
-  const u = sessionStorage.getItem('currentUser');
+  const u = sessionStorage.getItem(DEMO_SESSION_KEY);
   return u ? JSON.parse(u) : null;
 }
 
-/** Log out and redirect to login page */
+/** Close the demo session and return to its entry page */
 function authLogout() {
-  sessionStorage.removeItem('currentUser');
+  sessionStorage.removeItem(DEMO_SESSION_KEY);
   window.location.href = 'index.html';
 }
 
 /**
- * Call this at the top of every protected page.
- * If no user is logged in, redirect to login.
+ * Return to the entry page if a demo session has not been started.
+ * This is a navigation aid, not authentication.
  */
 function requireAuth() {
   const user = authGetUser();
@@ -67,35 +69,6 @@ function today() {
 function fmtDate(dateStr) {
   if (!dateStr) return '—';
   return new Date(dateStr).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' });
-}
-
-// ============================================================
-// USER CRUD
-// ============================================================
-
-function usersGet()          { return dbGet('users'); }
-function usersSet(arr)       { dbSet('users', arr); }
-
-function userFind(email) {
-  return usersGet().find(u => u.email.toLowerCase() === email.toLowerCase());
-}
-
-function userCreate(name, email, password) {
-  const users = usersGet();
-  if (users.find(u => u.email.toLowerCase() === email.toLowerCase())) {
-    return { ok: false, error: 'Email already registered.' };
-  }
-  const newUser = { id: generateId('USR'), name, email, password, createdAt: today() };
-  users.push(newUser);
-  usersSet(users);
-  return { ok: true, user: newUser };
-}
-
-function userLogin(email, password) {
-  const user = userFind(email);
-  if (!user)                   return { ok: false, error: 'Email not found.' };
-  if (user.password !== password) return { ok: false, error: 'Wrong password.' };
-  return { ok: true, user };
 }
 
 // ============================================================
