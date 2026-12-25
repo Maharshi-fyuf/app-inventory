@@ -106,6 +106,42 @@ function productUpdateStock(productId, delta) {
   return true;
 }
 
+/**
+ * Validate every line and aggregate duplicate product IDs before any stock,
+ * document or history write. The caller receives one total per product.
+ */
+function validateMovementLines(lines, direction) {
+  if (!Array.isArray(lines) || lines.length === 0) {
+    return { ok: false, error: 'Add at least one stock movement line.' };
+  }
+  const products = new Map(productsGet().map(product => [product.id, product]));
+  const totals = new Map();
+  for (const line of lines) {
+    if (!line || !Number.isSafeInteger(line.qty) || line.qty <= 0) {
+      return { ok: false, error: 'Line quantities must be positive whole numbers.' };
+    }
+    const product = products.get(line.productId);
+    if (!product || !Number.isSafeInteger(product.onHand) || product.onHand < 0) {
+      return { ok: false, error: 'A line references missing or invalid stock.' };
+    }
+    const total = (totals.get(line.productId) || 0) + line.qty;
+    if (!Number.isSafeInteger(total)) {
+      return { ok: false, error: 'Combined movement quantity is too large.' };
+    }
+    totals.set(line.productId, total);
+  }
+  for (const [productId, total] of totals) {
+    const current = products.get(productId).onHand;
+    if (direction === 'OUT' && total > current) {
+      return { ok: false, error: 'Insufficient stock for combined delivery lines.' };
+    }
+    if (direction === 'IN' && !Number.isSafeInteger(current + total)) {
+      return { ok: false, error: 'Resulting stock quantity is too large.' };
+    }
+  }
+  return { ok: true, totals };
+}
+
 // ============================================================
 // RECEIPTS CRUD (incoming stock)
 // ============================================================
@@ -148,10 +184,12 @@ function receiptValidate(receiptId) {
   if (receipts[idx].status === 'Done') return { ok: false, error: 'Already validated.' };
   if (receipts[idx].status === 'Cancelled') return { ok: false, error: 'Receipt is cancelled.' };
 
-  // Add stock for each line item
-  receipts[idx].lines.forEach(line => {
-    productUpdateStock(line.productId, line.qty);
-  });
+  const validation = validateMovementLines(receipts[idx].lines, 'IN');
+  if (!validation.ok) return validation;
+
+  for (const [productId, total] of validation.totals) {
+    productUpdateStock(productId, total);
+  }
 
   receipts[idx].status = 'Done';
   receipts[idx].validatedAt = today();
@@ -217,18 +255,12 @@ function deliveryValidate(deliveryId) {
   if (deliveries[idx].status === 'Done') return { ok: false, error: 'Already validated.' };
   if (deliveries[idx].status === 'Cancelled') return { ok: false, error: 'Delivery is cancelled.' };
 
-  // Check stock availability for each line
-  for (const line of deliveries[idx].lines) {
-    const prod = productFind(line.productId);
-    if (!prod || prod.onHand < line.qty) {
-      return { ok: false, error: `Insufficient stock for "${line.productName}". Available: ${prod ? prod.onHand : 0}` };
-    }
-  }
+  const validation = validateMovementLines(deliveries[idx].lines, 'OUT');
+  if (!validation.ok) return validation;
 
-  // Deduct stock
-  deliveries[idx].lines.forEach(line => {
-    productUpdateStock(line.productId, -line.qty);
-  });
+  for (const [productId, total] of validation.totals) {
+    productUpdateStock(productId, -total);
+  }
 
   deliveries[idx].status = 'Done';
   deliveries[idx].validatedAt = today();
