@@ -110,11 +110,11 @@ function productUpdateStock(productId, delta) {
  * Validate every line and aggregate duplicate product IDs before any stock,
  * document or history write. The caller receives one total per product.
  */
-function validateMovementLines(lines, direction) {
+function validateMovementLines(lines, direction, stock = productsGet()) {
   if (!Array.isArray(lines) || lines.length === 0) {
     return { ok: false, error: 'Add at least one stock movement line.' };
   }
-  const products = new Map(productsGet().map(product => [product.id, product]));
+  const products = new Map(stock.map(product => [product.id, product]));
   const totals = new Map();
   for (const line of lines) {
     if (!line || !Number.isSafeInteger(line.qty) || line.qty <= 0) {
@@ -174,33 +174,9 @@ function receiptCreate(source, lines) {
   return rec;
 }
 
-/**
- * Validate a receipt → changes status to Done, adds stock to products.
- */
-function receiptValidate(receiptId) {
-  const receipts = receiptsGet();
-  const idx = receipts.findIndex(r => r.id === receiptId);
-  if (idx === -1) return { ok: false, error: 'Receipt not found.' };
-  if (receipts[idx].status === 'Done') return { ok: false, error: 'Already validated.' };
-  if (receipts[idx].status === 'Cancelled') return { ok: false, error: 'Receipt is cancelled.' };
-
-  const validation = validateMovementLines(receipts[idx].lines, 'IN');
-  if (!validation.ok) return validation;
-
-  for (const [productId, total] of validation.totals) {
-    productUpdateStock(productId, total);
-  }
-
-  receipts[idx].status = 'Done';
-  receipts[idx].validatedAt = today();
-  receiptsSet(receipts);
-
-  // Log the move
-  receipts[idx].lines.forEach(line => {
-    historyLog('IN', line.productId, line.productName, line.qty, receipts[idx].id, 'Receipt');
-  });
-
-  return { ok: true };
+/** Validate a receipt and add its stock. */
+function receiptValidate(receiptId, expected) {
+  return validateAndSaveMovement('receipts', receiptId, 'IN', 'Receipt', expected);
 }
 
 /** Cancel a receipt */
@@ -245,33 +221,9 @@ function deliveryCreate(destination, lines) {
   return del;
 }
 
-/**
- * Validate a delivery → deducts stock from products.
- */
-function deliveryValidate(deliveryId) {
-  const deliveries = deliveriesGet();
-  const idx = deliveries.findIndex(d => d.id === deliveryId);
-  if (idx === -1) return { ok: false, error: 'Delivery not found.' };
-  if (deliveries[idx].status === 'Done') return { ok: false, error: 'Already validated.' };
-  if (deliveries[idx].status === 'Cancelled') return { ok: false, error: 'Delivery is cancelled.' };
-
-  const validation = validateMovementLines(deliveries[idx].lines, 'OUT');
-  if (!validation.ok) return validation;
-
-  for (const [productId, total] of validation.totals) {
-    productUpdateStock(productId, -total);
-  }
-
-  deliveries[idx].status = 'Done';
-  deliveries[idx].validatedAt = today();
-  deliveriesSet(deliveries);
-
-  // Log the move
-  deliveries[idx].lines.forEach(line => {
-    historyLog('OUT', line.productId, line.productName, line.qty, deliveries[idx].id, 'Delivery');
-  });
-
-  return { ok: true };
+/** Validate a delivery and deduct its stock. */
+function deliveryValidate(deliveryId, expected) {
+  return validateAndSaveMovement('deliveries', deliveryId, 'OUT', 'Delivery', expected);
 }
 
 /** Cancel a delivery */
@@ -292,29 +244,87 @@ function deliveryCancel(deliveryId) {
 function historyGet()        { return dbGet('moveHistory'); }
 function historySet(arr)     { dbSet('moveHistory', arr); }
 
-/**
- * Add a move to history.
- * @param {string} direction - 'IN' or 'OUT'
- * @param {string} productId
- * @param {string} productName
- * @param {number} qty
- * @param {string} refId    - The receipt or delivery ID
- * @param {string} refType  - 'Receipt' or 'Delivery'
- */
+function makeHistoryMove(direction, productId, productName, qty, refId, refType) {
+  return {
+    id: generateId('MOV'), direction, productId, productName, qty, refId, refType,
+    date: today(), timestamp: Date.now()
+  };
+}
+
 function historyLog(direction, productId, productName, qty, refId, refType) {
   const history = historyGet();
-  history.unshift({  // unshift = add to front so newest is first
-    id:          generateId('MOV'),
-    direction,
-    productId,
-    productName,
-    qty,
-    refId,
-    refType,
-    date:        today(),
-    timestamp:   Date.now()
-  });
+  history.unshift(makeHistoryMove(direction, productId, productName, qty, refId, refType));
   historySet(history);
+}
+
+/** Compare the displayed movement and the affected products' on-hand quantities. */
+function movementSnapshot(movement, products = productsGet()) {
+  const ids = new Set((movement.lines || []).map(line => line?.productId));
+  const balances = [...ids].map(id => products.find(product => product.id === id)?.onHand);
+  return JSON.stringify([movement, balances]);
+}
+
+function validateAndSaveMovement(collection, id, direction, label, expected) {
+  const keys = ['products', collection, 'moveHistory'];
+  const stored = keys.map(key => localStorage.getItem(key));
+  const [products, documents, history] = stored.map(raw => JSON.parse(raw || '[]'));
+  const movement = documents.find(item => item.id === id);
+  const changed = 'Stock or this document changed. Reopen the document and review it before validating.';
+  if (!movement || (expected !== undefined && expected !== movementSnapshot(movement, products))) {
+    return { ok: false, error: expected === undefined ? label + ' not found.' : changed };
+  }
+  if (movement.status === 'Done') return { ok: false, error: 'Already validated.' };
+  if (movement.status === 'Cancelled') return { ok: false, error: label + ' is cancelled.' };
+
+  const validation = validateMovementLines(movement.lines, direction, products);
+  if (!validation.ok) return validation;
+  for (const product of products) {
+    const total = validation.totals.get(product.id);
+    if (total !== undefined) product.onHand += direction === 'IN' ? total : -total;
+  }
+  movement.status = 'Done';
+  movement.validatedAt = today();
+  for (const line of movement.lines) {
+    history.unshift(makeHistoryMove(direction, line.productId, line.productName, line.qty, id, label));
+  }
+
+  // LocalStorage writes one key at a time. If a write fails, restore only
+  // values that still match what this attempt wrote.
+  const updated = [products, documents, history].map(value => JSON.stringify(value));
+  let written = 0;
+  let stale = false;
+  try {
+    for (const [index, key] of keys.entries()) {
+      if (localStorage.getItem(key) !== stored[index]) {
+        stale = true;
+        throw new Error(changed);
+      }
+      localStorage.setItem(key, updated[index]);
+      written++;
+    }
+    return { ok: true };
+  } catch {
+    let rollbackFailed = false;
+    for (let index = written - 1; index >= 0; index--) {
+      const key = keys[index];
+      try {
+        if (localStorage.getItem(key) !== updated[index]) {
+          rollbackFailed = true;
+          continue;
+        }
+        if (stored[index] === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, stored[index]);
+      } catch {
+        rollbackFailed = true;
+      }
+    }
+    if (rollbackFailed) {
+      return { ok: false, requiresReview: true,
+        error: 'Could not save or fully roll back. Check stock, document status and history before retrying.' };
+    }
+    return { ok: false, error: stale ? changed :
+      'Could not save the movement. This attempt was rolled back. Check browser storage and try again.' };
+  }
 }
 
 // ============================================================

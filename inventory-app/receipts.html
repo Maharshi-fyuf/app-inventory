@@ -270,12 +270,12 @@
       const costInput  = row.querySelector('.line-cost');
       const opt        = productSel.options[productSel.selectedIndex];
 
-      const qty  = parseInt(qtyInput.value);
+      const qty  = qtyInput.valueAsNumber;
       const cost = parseFloat(costInput.value);
 
-      if (!qty || qty <= 0) {
+      if (!Number.isSafeInteger(qty) || qty <= 0) {
         qtyInput.classList.add('error');
-        document.getElementById('err-lines').textContent = 'All quantities must be positive integers.';
+        document.getElementById('err-lines').textContent = 'Quantities must be positive whole numbers within the supported range.';
         linesValid = false;
       } else {
         qtyInput.classList.remove('error');
@@ -284,7 +284,7 @@
       lines.push({
         productId:   productSel.value,
         productName: opt.dataset.name,
-        qty:         qty || 0,
+        qty:         qty,
         unitCost:    isNaN(cost) ? 0 : cost
       });
     });
@@ -299,11 +299,13 @@
 
   // ---- DETAIL MODAL ----
   let currentDetailId = null;
+  let currentDetailSnapshot;
 
   function openDetail(id) {
     const r = receiptFind(id);
     if (!r) return;
     currentDetailId = id;
+    currentDetailSnapshot = movementSnapshot(r);
     document.getElementById('detail-alert').innerHTML = '';
 
     document.getElementById('detail-ref').textContent = `Receipt: ${r.id}`;
@@ -350,13 +352,14 @@
   }
 
   function handleValidate() {
-    const result = receiptValidate(currentDetailId);
+    const result = receiptValidate(currentDetailId, currentDetailSnapshot);
     if (result.ok) {
       showAlert('detail-alert', 'Receipt validated! Stock has been updated.', 'success');
       openDetail(currentDetailId); // re-render detail
       renderReceipts();
     } else {
       showAlert('detail-alert', result.error, 'error');
+      if (result.requiresReview) document.querySelector('#detail-footer .btn-success').disabled = true;
     }
   }
 
