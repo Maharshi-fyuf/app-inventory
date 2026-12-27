@@ -244,12 +244,12 @@
       const productSel = row.querySelector('.line-product');
       const qtyInput   = row.querySelector('.line-qty');
       const opt        = productSel.options[productSel.selectedIndex];
-      const qty        = parseInt(qtyInput.value);
+      const qty        = qtyInput.valueAsNumber;
       const maxQty     = parseInt(opt.dataset.onhand);
 
-      if (!qty || qty <= 0) {
+      if (!Number.isSafeInteger(qty) || qty <= 0) {
         qtyInput.classList.add('error');
-        document.getElementById('err-lines').textContent = 'All quantities must be positive.';
+        document.getElementById('err-lines').textContent = 'Quantities must be positive whole numbers within the supported range.';
         linesValid = false;
       } else if (qty > maxQty) {
         qtyInput.classList.add('error');
@@ -262,7 +262,7 @@
       lines.push({
         productId:   productSel.value,
         productName: opt.dataset.name,
-        qty:         qty || 0
+        qty:         qty
       });
     });
 
@@ -276,11 +276,13 @@
 
   // ---- DETAIL MODAL ----
   let currentDetailId = null;
+  let currentDetailSnapshot;
 
   function openDetail(id) {
     const d = deliveryFind(id);
     if (!d) return;
     currentDetailId = id;
+    currentDetailSnapshot = movementSnapshot(d);
     document.getElementById('detail-alert').innerHTML = '';
 
     document.getElementById('detail-ref').textContent = `Delivery: ${d.id}`;
@@ -325,13 +327,14 @@
   }
 
   function handleValidate() {
-    const result = deliveryValidate(currentDetailId);
+    const result = deliveryValidate(currentDetailId, currentDetailSnapshot);
     if (result.ok) {
       showAlert('detail-alert', 'Delivery validated! Stock has been deducted.', 'success');
       openDetail(currentDetailId);
       renderDeliveries();
     } else {
       showAlert('detail-alert', result.error, 'error');
+      if (result.requiresReview) document.querySelector('#detail-footer .btn-success').disabled = true;
     }
   }
 
